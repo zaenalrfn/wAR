@@ -223,6 +223,16 @@
     .panel-heading h2 { margin: 0; font-size: 14px; letter-spacing: -.01em; }
     .panel-heading span { color: var(--muted); font-size: 10px; }
     .place-list { display: grid; gap: 7px; }
+    .place-empty {
+      margin: 0;
+      padding: 13px 10px;
+      border: 1px dashed rgba(255, 255, 255, .16);
+      border-radius: 14px;
+      color: #b6c3b9;
+      font-size: 11px;
+      line-height: 1.5;
+      text-align: center;
+    }
     .place-row {
       display: grid;
       grid-template-columns: 38px minmax(0, 1fr) auto;
@@ -431,7 +441,7 @@
           <span aria-hidden="true">＋</span> Tambah lokasi
         </button>
       </div>
-      <p class="panel-footnote">Jarak dan posisi diproses di perangkat. Koordinat bawaan: OpenStreetMap.</p>
+      <p class="panel-footnote">Hanya lokasi dalam radius 20 m yang ditampilkan. GPS indoor bisa kurang akurat; posisi diproses di perangkat.</p>
     </section>
   </main>
 
@@ -491,6 +501,7 @@
       "use strict";
 
       const STORAGE_KEY = "jelajah-ar-custom-places-v1";
+      const NEARBY_RADIUS_METERS = 20;
       const defaultPlaces = [
         {
           id: "uty-1",
@@ -551,6 +562,7 @@
       let orientationListening = false;
       let markerFramePending = false;
       let cameraLoadTimer = null;
+      let renderedArPlaceIds = null;
 
       function loadCustomPlaces() {
         try {
@@ -606,6 +618,11 @@
           : null;
       }
 
+      function nearbyPlaces() {
+        if (!currentPosition) return [];
+        return allPlaces().filter((place) => getDistance(place) <= NEARBY_RADIUS_METERS);
+      }
+
       function getBearing(from, to) {
         const toRadians = (degrees) => degrees * Math.PI / 180;
         const toDegrees = (radians) => radians * 180 / Math.PI;
@@ -631,6 +648,8 @@
           elements.arHint.textContent = "Memulai kamera…";
         } else if (!currentPosition) {
           elements.arHint.textContent = "Kamera aktif · sedang mencari sinyal GPS";
+        } else if (nearbyPlaces().length === 0) {
+          elements.arHint.textContent = `Belum ada lokasi dalam radius ${NEARBY_RADIUS_METERS} m`;
         } else if (currentHeading === null) {
           elements.arHint.textContent = `GPS ±${Math.round(currentPosition.accuracy)} m · arah kompas belum tersedia`;
         } else {
@@ -672,7 +691,7 @@
 
       function renderLocationLabels() {
         if (!started) return;
-        const places = allPlaces()
+        const places = nearbyPlaces()
           .map((place) => ({ place, distance: getDistance(place) }))
           .sort((a, b) => (a.distance ?? Infinity) - (b.distance ?? Infinity))
           .slice(0, 3);
@@ -735,9 +754,18 @@
       }
 
       function renderPlaces(rebuildAr = false) {
-        const places = allPlaces();
-        elements.placeCount.textContent = `${places.length} lokasi`;
+        const places = nearbyPlaces();
+        elements.placeCount.textContent = `${places.length} dalam ${NEARBY_RADIUS_METERS} m`;
         elements.placeList.replaceChildren();
+
+        if (places.length === 0) {
+          const emptyMessage = document.createElement("p");
+          emptyMessage.className = "place-empty";
+          emptyMessage.textContent = currentPosition
+            ? `Belum ada tempat dalam radius ${NEARBY_RADIUS_METERS} m. Lokasi akan muncul otomatis saat kamu mendekat.${currentPosition.accuracy > NEARBY_RADIUS_METERS ? ` Akurasi GPS saat ini ±${Math.round(currentPosition.accuracy)} m; coba di area terbuka.` : ""}`
+            : "Menunggu GPS. Izinkan lokasi agar tempat terdekat dapat ditampilkan.";
+          elements.placeList.append(emptyMessage);
+        }
 
         places.forEach((place) => {
           const row = document.createElement("button");
@@ -766,7 +794,8 @@
           elements.placeList.append(row);
         });
 
-        if (scene && rebuildAr) renderArPlaces();
+        const placeIds = places.map((place) => place.id).join("|");
+        if (scene && (rebuildAr || placeIds !== renderedArPlaceIds)) renderArPlaces(places);
         updateArLabelDistances();
         scheduleLocationLabels();
       }
@@ -872,11 +901,12 @@
         scheduleLocationLabels();
       }
 
-      function renderArPlaces() {
+      function renderArPlaces(places = nearbyPlaces()) {
         if (!scene) return;
         scene.querySelectorAll(".poi-marker").forEach((marker) => marker.remove());
+        renderedArPlaceIds = places.map((place) => place.id).join("|");
 
-        allPlaces().forEach((place) => {
+        places.forEach((place) => {
           const marker = document.createElement("a-entity");
           marker.classList.add("poi-marker");
           marker.setAttribute("gps-new-entity-place", {

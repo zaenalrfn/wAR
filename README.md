@@ -6,6 +6,7 @@ Panduan wisata berbasis lokasi untuk demo MARS di Yogyakarta. Dibuat sebagai sat
 
 - Kamera belakang sebagai latar AR dengan label tempat berdasarkan GPS dan arah perangkat.
 - Lokasi bawaan: Tugu Jogja, dan Malioboro.
+- Daftar dan label AR hanya menampilkan tempat dalam radius 20 meter dari posisi GPS.
 - Jarak dan akurasi GPS yang diperbarui saat posisi berubah.
 - Daftar lokasi dan kartu informasi.
 - Form untuk menambahkan lokasi, mengisi koordinat dari GPS, serta menyimpan lokasi tambahan di `localStorage` browser.

@@ -561,7 +561,7 @@
       let currentHeading = null;
       let orientationListening = false;
       let markerFramePending = false;
-      let cameraLoadTimer = null;
+      let cameraCheckInterval = null;
       let renderedArPlaceIds = null;
 
       function loadCustomPlaces() {
@@ -1042,26 +1042,29 @@
       function handleCameraLoaded() {
         if (!started) return;
         cameraActive = true;
-        if (cameraLoadTimer !== null) window.clearTimeout(cameraLoadTimer);
+        if (cameraCheckInterval !== null) {
+          window.clearInterval(cameraCheckInterval);
+          cameraCheckInterval = null;
+        }
         updateGuidance();
         elements.startButton.textContent = "AR aktif";
         scheduleLocationLabels();
       }
 
       function hasLiveCameraFeed() {
-        const video = document.getElementById("arjs-video") || elements.arRoot.querySelector("video");
-        if (!video) return false;
-        const tracks = video.srcObject && typeof video.srcObject.getVideoTracks === "function"
-          ? video.srcObject.getVideoTracks()
-          : [];
-        return (video.readyState >= 2 && video.videoWidth > 0) ||
-          tracks.some((track) => track.readyState === "live");
+        return Array.from(document.querySelectorAll("video")).some((video) => {
+          const tracks = video.srcObject && typeof video.srcObject.getVideoTracks === "function"
+            ? video.srcObject.getVideoTracks()
+            : [];
+          return (video.readyState >= 2 && video.videoWidth > 0) ||
+            tracks.some((track) => track.readyState === "live");
+        });
       }
 
       function releaseArResources() {
-        if (cameraLoadTimer !== null) {
-          window.clearTimeout(cameraLoadTimer);
-          cameraLoadTimer = null;
+        if (cameraCheckInterval !== null) {
+          window.clearInterval(cameraCheckInterval);
+          cameraCheckInterval = null;
         }
         if (watchId !== null) {
           navigator.geolocation.clearWatch(watchId);
@@ -1133,11 +1136,14 @@
           elements.startScreen.classList.add("is-hidden");
           updateGuidance();
           scheduleLocationLabels();
-          cameraLoadTimer = window.setTimeout(() => {
-            if (!started || cameraActive) return;
-            if (hasLiveCameraFeed()) handleCameraLoaded();
-            else handleCameraFailure();
-          }, 15000);
+          cameraCheckInterval = window.setInterval(() => {
+            if (!started || cameraActive) {
+              window.clearInterval(cameraCheckInterval);
+              cameraCheckInterval = null;
+            } else if (hasLiveCameraFeed()) {
+              handleCameraLoaded();
+            }
+          }, 500);
           if (!orientationGranted) {
             showToast("Izin sensor arah belum aktif. Informasi tetap tampil, tetapi arah panah mungkin kurang akurat.");
           }

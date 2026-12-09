@@ -5,7 +5,7 @@ Panduan wisata berbasis lokasi untuk demo MARS di Yogyakarta. Dibuat sebagai sat
 ## Fitur
 
 - Kamera belakang sebagai latar AR dengan label tempat berdasarkan GPS dan arah perangkat.
-- Lokasi bawaan: Kampus UTY 1, Tugu Jogja, dan Malioboro.
+- Lokasi bawaan: Tugu Jogja, dan Malioboro.
 - Jarak dan akurasi GPS yang diperbarui saat posisi berubah.
 - Daftar lokasi dan kartu informasi.
 - Form untuk menambahkan lokasi, mengisi koordinat dari GPS, serta menyimpan lokasi tambahan di `localStorage` browser.
@@ -26,11 +26,10 @@ Lokasi yang ditambahkan hanya tersimpan di browser/perangkat tersebut; tidak ada
 
 Koordinat awal menggunakan OpenStreetMap:
 
-| Tempat | Latitude | Longitude |
-| --- | ---: | ---: |
-| Kampus UTY 1 | -7.7482972 | 110.3552580 |
+| Tempat     |   Latitude |   Longitude |
+| ---------- | ---------: | ----------: |
 | Tugu Jogja | -7.7829099 | 110.3670713 |
-| Malioboro | -7.7952921 | 110.3657274 |
+| Malioboro  | -7.7952921 | 110.3657274 |
 
 Peta dan data OpenStreetMap © [kontributor OpenStreetMap](https://www.openstreetmap.org/copyright), tersedia di bawah lisensi ODbL. Periksa kembali titik kampus dan lakukan uji lapangan sebelum demo.
 

@@ -417,6 +417,18 @@
     .toast[hidden] { display: none; }
     .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; clip-path: inset(50%); }
 
+    @media (max-width: 520px) {
+      #detail-modal {
+        padding-right: env(safe-area-inset-right, 0px);
+        padding-left: env(safe-area-inset-left, 0px);
+      }
+      #detail-modal .modal-card {
+        width: 100%;
+        max-width: none;
+        border-radius: 20px;
+      }
+    }
+
     @media (min-width: 700px) {
       .app-shell { width: min(100%, 620px); }
       .topbar { top: 24px; left: 24px; right: 24px; }

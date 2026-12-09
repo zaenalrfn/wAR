@@ -222,7 +222,29 @@
     .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 11px; }
     .panel-heading h2 { margin: 0; font-size: 14px; letter-spacing: -.01em; }
     .panel-heading span { color: var(--muted); font-size: 10px; }
+    .near-list-toggle {
+      min-height: 32px;
+      padding: 0 10px;
+      border: 1px solid rgba(183, 243, 107, .34);
+      border-radius: 10px;
+      background: rgba(183, 243, 107, .1);
+      color: var(--green);
+      font-size: 10px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .near-list-toggle[hidden] { display: none; }
     .place-list { display: grid; gap: 7px; }
+    .place-list[hidden] { display: none; }
+    .bottom-panel.is-near:not(.is-list-open) {
+      max-height: 146px;
+      padding: 11px 12px;
+      overflow: hidden;
+    }
+    .bottom-panel.is-near:not(.is-list-open) .panel-heading { margin-bottom: 8px; }
+    .bottom-panel.is-near:not(.is-list-open) .panel-heading > span { display: none; }
+    .bottom-panel.is-near:not(.is-list-open) .panel-footnote { display: none; }
+    .bottom-panel.is-near.is-list-open { max-height: min(62svh, 500px); }
     .place-empty {
       margin: 0;
       padding: 13px 10px;
@@ -430,6 +452,7 @@
       <div class="panel-heading">
         <h2 id="places-title">Tempat di sekitar</h2>
         <span id="place-count">3 lokasi</span>
+        <button class="near-list-toggle" id="near-list-toggle" type="button" aria-controls="place-list" aria-expanded="false" hidden>Daftar tempat</button>
       </div>
       <div class="place-list" id="place-list" aria-live="polite"></div>
       <div class="panel-actions">
@@ -502,6 +525,7 @@
 
       const STORAGE_KEY = "jelajah-ar-custom-places-v1";
       const NEARBY_RADIUS_METERS = 20;
+      const CLOSE_RANGE_METERS = 10;
       const defaultPlaces = [
         {
           id: "uty-1",
@@ -542,6 +566,8 @@
         gpsStatus: document.getElementById("gps-status"),
         arHint: document.getElementById("ar-hint"),
         arLabelLayer: document.getElementById("ar-label-layer"),
+        bottomPanel: document.querySelector(".bottom-panel"),
+        nearListToggle: document.getElementById("near-list-toggle"),
         placeList: document.getElementById("place-list"),
         placeCount: document.getElementById("place-count"),
         detailModal: document.getElementById("detail-modal"),
@@ -563,6 +589,8 @@
       let markerFramePending = false;
       let cameraCheckInterval = null;
       let renderedArPlaceIds = null;
+      let nearMode = false;
+      let nearbyListOpen = false;
 
       function loadCustomPlaces() {
         try {
@@ -623,6 +651,24 @@
         return allPlaces().filter((place) => getDistance(place) <= NEARBY_RADIUS_METERS);
       }
 
+      function getClosestPlace(places = nearbyPlaces()) {
+        return places
+          .map((place) => ({ place, distance: getDistance(place) }))
+          .sort((a, b) => a.distance - b.distance)[0] || null;
+      }
+
+      function getNearPlace(places = nearbyPlaces()) {
+        const closest = getClosestPlace(places);
+        return closest && closest.distance <= CLOSE_RANGE_METERS ? closest : null;
+      }
+
+      function getArPlaceSignature(places) {
+        const closePlace = getNearPlace(places);
+        return closePlace
+          ? `near:${closePlace.place.id}`
+          : `nearby:${places.map((place) => place.id).join("|")}`;
+      }
+
       function getBearing(from, to) {
         const toRadians = (degrees) => degrees * Math.PI / 180;
         const toDegrees = (radians) => radians * 180 / Math.PI;
@@ -644,12 +690,15 @@
       }
 
       function updateGuidance() {
+        const closePlace = getNearPlace();
         if (!cameraActive) {
           elements.arHint.textContent = "Memulai kamera…";
         } else if (!currentPosition) {
           elements.arHint.textContent = "Kamera aktif · sedang mencari sinyal GPS";
         } else if (nearbyPlaces().length === 0) {
           elements.arHint.textContent = `Belum ada lokasi dalam radius ${NEARBY_RADIUS_METERS} m`;
+        } else if (closePlace) {
+          elements.arHint.textContent = `Mode dekat · informasi ${closePlace.place.name} tampil pada kartu AR`;
         } else if (currentHeading === null) {
           elements.arHint.textContent = `GPS ±${Math.round(currentPosition.accuracy)} m · arah kompas belum tersedia`;
         } else {
@@ -691,6 +740,10 @@
 
       function renderLocationLabels() {
         if (!started) return;
+        if (getNearPlace()) {
+          elements.arLabelLayer.replaceChildren();
+          return;
+        }
         const places = nearbyPlaces()
           .map((place) => ({ place, distance: getDistance(place) }))
           .sort((a, b) => (a.distance ?? Infinity) - (b.distance ?? Infinity))
@@ -749,12 +802,35 @@
         if (!scene) return;
         scene.querySelectorAll(".poi-label").forEach((label) => {
           const place = allPlaces().find((item) => item.id === label.dataset.placeId);
-          if (place) label.setAttribute("value", `${place.name}\n${formatDistance(getDistance(place))}`);
+          if (place) {
+            const expanded = nearMode && getNearPlace()?.place.id === place.id;
+            label.setAttribute("value", getArPlaceLabelText(place, expanded));
+          }
         });
+      }
+
+      function getArPlaceLabelText(place, expanded) {
+        const distance = formatDistance(getDistance(place));
+        const description = (place.description || "").trim();
+        if (expanded) {
+          return `${place.name}\n${distance} · ${place.hours || "Jam buka tidak tersedia"}\n${description}`;
+        }
+        return `${place.name}\n${distance} · ${description.slice(0, 65)}`;
       }
 
       function renderPlaces(rebuildAr = false) {
         const places = nearbyPlaces();
+        const nextNearMode = Boolean(getNearPlace(places));
+        if (nextNearMode !== nearMode) nearbyListOpen = false;
+        nearMode = nextNearMode;
+        elements.bottomPanel.classList.toggle("is-near", nearMode);
+        elements.bottomPanel.classList.toggle("is-list-open", nearMode && nearbyListOpen);
+        elements.nearListToggle.hidden = !nearMode;
+        elements.nearListToggle.textContent = nearbyListOpen
+          ? "Tutup daftar"
+          : `Daftar tempat (${places.length})`;
+        elements.nearListToggle.setAttribute("aria-expanded", String(nearMode && nearbyListOpen));
+        elements.placeList.hidden = nearMode && !nearbyListOpen;
         elements.placeCount.textContent = `${places.length} dalam ${NEARBY_RADIUS_METERS} m`;
         elements.placeList.replaceChildren();
 
@@ -794,10 +870,21 @@
           elements.placeList.append(row);
         });
 
-        const placeIds = places.map((place) => place.id).join("|");
-        if (scene && (rebuildAr || placeIds !== renderedArPlaceIds)) renderArPlaces(places);
+        const arSignature = getArPlaceSignature(places);
+        if (scene && (rebuildAr || arSignature !== renderedArPlaceIds)) renderArPlaces(places);
         updateArLabelDistances();
         scheduleLocationLabels();
+      }
+
+      function toggleNearbyList() {
+        if (!nearMode) return;
+        nearbyListOpen = !nearbyListOpen;
+        elements.bottomPanel.classList.toggle("is-list-open", nearbyListOpen);
+        elements.placeList.hidden = !nearbyListOpen;
+        elements.nearListToggle.textContent = nearbyListOpen
+          ? "Tutup daftar"
+          : `Daftar tempat (${nearbyPlaces().length})`;
+        elements.nearListToggle.setAttribute("aria-expanded", String(nearbyListOpen));
       }
 
       function updateGpsStatus(state, message) {
@@ -904,9 +991,26 @@
       function renderArPlaces(places = nearbyPlaces()) {
         if (!scene) return;
         scene.querySelectorAll(".poi-marker").forEach((marker) => marker.remove());
-        renderedArPlaceIds = places.map((place) => place.id).join("|");
+        const closePlace = getNearPlace(places);
+        const placesToRender = closePlace ? [closePlace.place] : places;
+        renderedArPlaceIds = getArPlaceSignature(places);
 
-        places.forEach((place) => {
+        placesToRender.forEach((place) => {
+          const expanded = Boolean(closePlace);
+          const cardWidth = expanded ? 8 : 6;
+          const cardHeight = expanded ? 3.6 : 2.4;
+          const photoSize = expanded ? 2 : 1.5;
+          const photoX = expanded ? -2.85 : -2.1;
+          const textX = expanded ? -1.55 : -1.2;
+          const textScale = expanded ? 0.32 : 0.38;
+          const textWidth = expanded ? 16 : 10;
+          const cardScale = expanded
+            ? Math.max(0.08, Math.min(1, getDistance(place) / CLOSE_RANGE_METERS))
+            : 1;
+          const cardY = expanded
+            ? Math.max(1.6, cardHeight * cardScale / 2)
+            : cardHeight / 2;
+
           const marker = document.createElement("a-entity");
           marker.classList.add("poi-marker");
           marker.setAttribute("gps-new-entity-place", {
@@ -914,17 +1018,18 @@
             longitude: place.lon
           });
           marker.setAttribute("face-camera", "");
-          marker.setAttribute("position", "0 1.2 0");
+          marker.setAttribute("position", `0 ${cardY} 0`);
+          marker.setAttribute("scale", `${cardScale} ${cardScale} ${cardScale}`);
 
           const plane = document.createElement("a-plane");
-          plane.setAttribute("width", "6");
-          plane.setAttribute("height", "2.4");
+          plane.setAttribute("width", String(cardWidth));
+          plane.setAttribute("height", String(cardHeight));
           plane.setAttribute("material", "color: #0b1711; opacity: 0.88; side: double; shader: flat");
 
           const image = document.createElement("a-plane");
-          image.setAttribute("width", "1.5");
-          image.setAttribute("height", "1.5");
-          image.setAttribute("position", "-2.1 0 0.12");
+          image.setAttribute("width", String(photoSize));
+          image.setAttribute("height", String(photoSize));
+          image.setAttribute("position", `${photoX} 0 0.12`);
           image.setAttribute("material", place.photo
             ? { src: place.photo, shader: "flat", side: "double" }
             : "color: #24452e; side: double; shader: flat");
@@ -942,15 +1047,15 @@
           const text = document.createElement("a-text");
           text.classList.add("poi-label");
           text.dataset.placeId = place.id;
-          text.setAttribute("value", `${place.name}\n${formatDistance(getDistance(place))} · ${(place.description || "").slice(0, 100)}`);
+          text.setAttribute("value", getArPlaceLabelText(place, expanded));
           text.setAttribute("color", "#f4ffe9");
           text.setAttribute("align", "left");
           text.setAttribute("anchor", "left");
           text.setAttribute("baseline", "center");
-          text.setAttribute("width", "10");
-          text.setAttribute("wrap-count", "48");
-          text.setAttribute("scale", "0.38 0.38 0.38");
-          text.setAttribute("position", "-1.2 0 0.15");
+          text.setAttribute("width", String(textWidth));
+          text.setAttribute("wrap-count", expanded ? "56" : "48");
+          text.setAttribute("scale", `${textScale} ${textScale} ${textScale}`);
+          text.setAttribute("position", `${textX} 0 0.15`);
           plane.append(image, text);
           marker.append(plane);
           marker.addEventListener("click", () => openDetails(place));
@@ -1234,6 +1339,7 @@
 
       elements.startOverlayButton.addEventListener("click", startAr);
       elements.startButton.addEventListener("click", startAr);
+      elements.nearListToggle.addEventListener("click", toggleNearbyList);
       window.addEventListener("arjs-video-loaded", handleCameraLoaded);
       window.addEventListener("camera-error", handleCameraFailure);
       document.getElementById("add-place-button").addEventListener("click", openAddModal);

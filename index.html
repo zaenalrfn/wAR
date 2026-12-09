@@ -1,0 +1,958 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#07130f">
+  <meta name="description" content="Panduan wisata AR berbasis GPS untuk Yogyakarta.">
+  <title>Jelajah AR — Panduan Wisata Yogyakarta</title>
+  <link rel="preconnect" href="https://aframe.io">
+  <link rel="preconnect" href="https://cdn.jsdelivr.net">
+  <script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/gh/AR-js-org/AR.js@3.4.7/three.js/build/ar-threex-location-only.js"></script>
+  <script src="https://cdn.jsdelivr.net/gh/AR-js-org/AR.js@3.4.7/aframe/build/aframe-ar.js"></script>
+  <style>
+    :root {
+      color-scheme: dark;
+      --ink: #f5f7f2;
+      --muted: #a7b3ad;
+      --green: #b7f36b;
+      --green-dark: #18371f;
+      --glass: rgba(8, 19, 16, .86);
+      --line: rgba(255, 255, 255, .13);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body { width: 100%; min-height: 100%; margin: 0; background: #07130f; color: var(--ink); }
+    body { min-height: 100svh; overflow: hidden; }
+    button, input, textarea { font: inherit; }
+    button { color: inherit; }
+
+    #ar-root, #ar-root a-scene, #ar-root canvas, #ar-root video {
+      position: fixed !important;
+      inset: 0;
+      width: 100% !important;
+      height: 100% !important;
+    }
+    #ar-root { z-index: 0; display: none; background: radial-gradient(ellipse at 50% 40%, #254437, #07130f 72%); }
+    #ar-root a-scene { z-index: 1; }
+    #ar-root video { object-fit: cover; }
+    .a-enter-vr, .a-enter-ar, .a-orientation-modal { display: none !important; }
+
+    .demo-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      overflow: hidden;
+      background:
+        radial-gradient(ellipse at 50% 15%, rgba(134, 184, 116, .2), transparent 35%),
+        linear-gradient(155deg, #19382d 0%, #10221c 45%, #07120f 100%);
+    }
+    .demo-backdrop::before, .demo-backdrop::after {
+      content: "";
+      position: absolute;
+      bottom: 32%;
+      width: 75vw;
+      height: 35vh;
+      background: linear-gradient(160deg, rgba(42, 75, 58, .48), rgba(11, 24, 19, .9));
+      clip-path: polygon(0 100%, 0 46%, 15% 46%, 15% 30%, 25% 30%, 25% 15%, 43% 15%, 43% 42%, 58% 42%, 58% 25%, 76% 25%, 76% 54%, 100% 54%, 100% 100%);
+      filter: blur(1px);
+    }
+    .demo-backdrop::before { left: -14vw; }
+    .demo-backdrop::after { right: -18vw; transform: scaleX(-1); opacity: .7; }
+    .demo-sun {
+      position: absolute;
+      top: 21%;
+      left: 50%;
+      width: 120px;
+      height: 120px;
+      border-radius: 50%;
+      transform: translateX(-50%);
+      background: rgba(222, 243, 181, .12);
+      box-shadow: 0 0 90px 45px rgba(190, 225, 146, .08);
+    }
+
+    .app-shell { position: relative; z-index: 2; width: min(100%, 520px); height: 100svh; margin: auto; pointer-events: none; }
+    .topbar {
+      position: absolute;
+      top: max(14px, env(safe-area-inset-top));
+      left: 16px;
+      right: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      pointer-events: auto;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .brand-mark {
+      display: grid;
+      place-items: center;
+      width: 40px;
+      height: 40px;
+      flex: 0 0 auto;
+      border: 1px solid rgba(183, 243, 107, .35);
+      border-radius: 14px;
+      background: rgba(15, 35, 25, .75);
+      color: var(--green);
+      box-shadow: 0 7px 24px rgba(0, 0, 0, .18);
+    }
+    .brand-mark svg { width: 21px; height: 21px; }
+    .brand-copy { min-width: 0; }
+    .brand-copy strong { display: block; font-size: 13px; letter-spacing: .04em; }
+    .brand-copy span { display: block; margin-top: 2px; color: #b7c3bb; font-size: 11px; }
+    .gps-pill {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-height: 34px;
+      padding: 0 11px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: rgba(8, 19, 16, .72);
+      color: #d7dfd9;
+      font-size: 11px;
+      backdrop-filter: blur(14px);
+      white-space: nowrap;
+    }
+    .gps-dot { width: 7px; height: 7px; border-radius: 50%; background: #a7b3ad; }
+    .gps-pill[data-state="locked"] .gps-dot { background: var(--green); box-shadow: 0 0 10px var(--green); }
+    .gps-pill[data-state="error"] .gps-dot { background: #ff887b; }
+
+    .hero-copy {
+      position: absolute;
+      top: 19%;
+      left: 24px;
+      right: 24px;
+      text-align: center;
+      pointer-events: none;
+      text-shadow: 0 2px 18px rgba(0, 0, 0, .45);
+    }
+    .hero-copy .eyebrow { color: var(--green); font-size: 10px; font-weight: 750; letter-spacing: .2em; text-transform: uppercase; }
+    .hero-copy h1 { margin: 10px 0 7px; font-size: clamp(26px, 7vw, 36px); letter-spacing: -.045em; line-height: 1.08; }
+    .hero-copy p { margin: 0; color: #ced7d0; font-size: 12px; }
+
+    .ar-reticle {
+      position: absolute;
+      top: 43%;
+      left: 50%;
+      width: 37px;
+      height: 37px;
+      border: 1px solid rgba(221, 243, 207, .7);
+      border-radius: 50%;
+      transform: translate(-50%, -50%);
+      opacity: .7;
+    }
+    .ar-reticle::before, .ar-reticle::after { content: ""; position: absolute; background: rgba(221, 243, 207, .7); }
+    .ar-reticle::before { top: 17px; left: -8px; width: 51px; height: 1px; }
+    .ar-reticle::after { top: -8px; left: 17px; width: 1px; height: 51px; }
+    .ar-hint {
+      position: absolute;
+      top: calc(43% + 33px);
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 7px 11px;
+      border: 1px solid rgba(255, 255, 255, .12);
+      border-radius: 999px;
+      background: rgba(8, 19, 16, .57);
+      color: #e3ebe5;
+      font-size: 10px;
+      white-space: nowrap;
+      backdrop-filter: blur(10px);
+    }
+
+    .bottom-panel {
+      position: absolute;
+      right: 10px;
+      bottom: calc(10px + var(--safe-bottom));
+      left: 10px;
+      max-height: min(48svh, 390px);
+      overflow: auto;
+      padding: 14px;
+      border: 1px solid rgba(255, 255, 255, .14);
+      border-radius: 24px;
+      background: var(--glass);
+      box-shadow: 0 18px 60px rgba(0, 0, 0, .38);
+      backdrop-filter: blur(22px);
+      pointer-events: auto;
+      scrollbar-width: thin;
+    }
+    .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 11px; }
+    .panel-heading h2 { margin: 0; font-size: 14px; letter-spacing: -.01em; }
+    .panel-heading span { color: var(--muted); font-size: 10px; }
+    .place-list { display: grid; gap: 7px; }
+    .place-row {
+      display: grid;
+      grid-template-columns: 38px minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      min-height: 56px;
+      padding: 8px 10px;
+      border: 1px solid rgba(255, 255, 255, .09);
+      border-radius: 15px;
+      background: rgba(255, 255, 255, .045);
+      text-align: left;
+      cursor: pointer;
+      transition: background .18s ease, border-color .18s ease, transform .18s ease;
+    }
+    .place-row:hover, .place-row:focus-visible { border-color: rgba(183, 243, 107, .4); background: rgba(183, 243, 107, .09); outline: none; }
+    .place-row:active { transform: scale(.99); }
+    .place-icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 12px; background: rgba(183, 243, 107, .12); font-size: 17px; }
+    .place-copy { min-width: 0; }
+    .place-copy strong { display: block; overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+    .place-copy small { display: block; overflow: hidden; margin-top: 3px; color: var(--muted); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+    .place-distance { color: var(--green); font-size: 10px; font-weight: 700; white-space: nowrap; }
+    .panel-actions { display: flex; gap: 8px; margin-top: 10px; }
+    .button-primary, .button-secondary, .icon-button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      min-height: 42px;
+      border: 1px solid transparent;
+      border-radius: 13px;
+      cursor: pointer;
+      transition: transform .18s ease, background .18s ease, border-color .18s ease;
+    }
+    .button-primary { flex: 1; padding: 0 13px; background: var(--green); color: #122013; font-size: 12px; font-weight: 800; }
+    .button-primary:hover { background: #c9ff88; }
+    .button-secondary { padding: 0 13px; border-color: var(--line); background: rgba(255, 255, 255, .06); color: var(--ink); font-size: 11px; font-weight: 650; }
+    .button-secondary:hover { background: rgba(255, 255, 255, .11); }
+    .button-primary:active, .button-secondary:active, .icon-button:active { transform: scale(.98); }
+    button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+    .panel-footnote { margin: 9px 2px 0; color: #84938a; font-size: 9px; line-height: 1.45; }
+
+    .start-screen {
+      position: fixed;
+      inset: 0;
+      z-index: 3;
+      display: grid;
+      align-items: end;
+      justify-items: center;
+      padding: 24px 18px calc(22px + var(--safe-bottom));
+      background: linear-gradient(180deg, rgba(3, 10, 7, .05) 0%, rgba(3, 10, 7, .28) 34%, rgba(3, 10, 7, .91) 100%);
+      pointer-events: auto;
+      transition: opacity .25s ease, visibility .25s ease;
+    }
+    .start-screen.is-hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+    .start-card { width: min(100%, 440px); text-align: center; }
+    .start-card .start-icon { display: grid; place-items: center; width: 54px; height: 54px; margin: 0 auto 13px; border: 1px solid rgba(183, 243, 107, .35); border-radius: 18px; background: rgba(183, 243, 107, .12); color: var(--green); }
+    .start-icon svg { width: 25px; height: 25px; }
+    .start-card h2 { margin: 0 0 8px; font-size: 23px; letter-spacing: -.035em; }
+    .start-card p { max-width: 340px; margin: 0 auto 17px; color: #c0ccc3; font-size: 12px; line-height: 1.55; }
+    .start-card .button-primary { width: 100%; min-height: 49px; border-radius: 15px; font-size: 13px; }
+    .privacy-note { margin-top: 11px !important; color: #829087 !important; font-size: 10px !important; }
+
+    .modal-layer {
+      position: fixed;
+      inset: 0;
+      z-index: 5;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      padding: 18px 12px calc(12px + var(--safe-bottom));
+      background: rgba(0, 0, 0, .57);
+      backdrop-filter: blur(5px);
+    }
+    .modal-layer[hidden] { display: none; }
+    .modal-card {
+      width: min(100%, 500px);
+      max-height: min(86svh, 720px);
+      overflow: auto;
+      padding: 18px;
+      border: 1px solid rgba(255, 255, 255, .14);
+      border-radius: 24px;
+      background: #101b16;
+      box-shadow: 0 20px 70px rgba(0, 0, 0, .5);
+    }
+    .modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+    .modal-head h2 { margin: 0; font-size: 18px; letter-spacing: -.02em; }
+    .modal-head p { margin: 5px 0 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
+    .icon-button { width: 36px; min-width: 36px; min-height: 36px; border-color: var(--line); background: rgba(255, 255, 255, .05); font-size: 19px; line-height: 1; }
+    .icon-button:hover { background: rgba(255, 255, 255, .12); }
+    .detail-visual {
+      position: relative;
+      display: grid;
+      place-items: center;
+      height: 150px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, .1);
+      border-radius: 17px;
+      background:
+        radial-gradient(circle at 70% 22%, rgba(183, 243, 107, .27), transparent 29%),
+        linear-gradient(140deg, #365643, #16271f 65%, #0c1712);
+      color: rgba(240, 255, 222, .92);
+      font-size: 42px;
+    }
+    .detail-visual img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+    .detail-visual img[hidden] { display: none; }
+    .detail-description { margin: 13px 0; color: #c3cec6; font-size: 12px; line-height: 1.65; }
+    .detail-meta { display: flex; flex-wrap: wrap; gap: 7px; }
+    .detail-meta span { padding: 7px 9px; border: 1px solid var(--line); border-radius: 999px; color: #d5dfd8; font-size: 10px; }
+    .field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; }
+    .field { display: grid; gap: 6px; min-width: 0; }
+    .field.full { grid-column: 1 / -1; }
+    .field label { color: #d0dad2; font-size: 11px; font-weight: 650; }
+    .field input, .field textarea {
+      width: 100%;
+      min-height: 42px;
+      padding: 10px 11px;
+      border: 1px solid rgba(255, 255, 255, .13);
+      border-radius: 12px;
+      background: rgba(255, 255, 255, .055);
+      color: var(--ink);
+      font-size: 12px;
+    }
+    .field textarea { min-height: 70px; resize: vertical; }
+    .field input::placeholder, .field textarea::placeholder { color: #75847a; }
+    .form-note { margin: 10px 0 0; color: #91a096; font-size: 10px; line-height: 1.5; }
+    .form-error { min-height: 16px; margin: 8px 0 0; color: #ff9a8f; font-size: 11px; }
+    .form-actions { display: flex; gap: 8px; margin-top: 9px; }
+    .form-actions .button-primary { flex: 1; }
+    .toast {
+      position: fixed;
+      z-index: 7;
+      right: 16px;
+      bottom: calc(18px + var(--safe-bottom));
+      left: 16px;
+      width: fit-content;
+      max-width: min(420px, calc(100vw - 32px));
+      margin: auto;
+      padding: 11px 14px;
+      border: 1px solid rgba(255, 255, 255, .15);
+      border-radius: 13px;
+      background: #1c2a22;
+      color: #f2f7f1;
+      box-shadow: 0 9px 36px rgba(0, 0, 0, .4);
+      font-size: 11px;
+      line-height: 1.45;
+    }
+    .toast[hidden] { display: none; }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; clip-path: inset(50%); }
+
+    @media (min-width: 700px) {
+      .app-shell { width: min(100%, 620px); }
+      .topbar { top: 24px; left: 24px; right: 24px; }
+      .hero-copy { top: 18%; }
+      .bottom-panel { right: 18px; bottom: 18px; left: 18px; }
+      .modal-layer { align-items: center; }
+    }
+    @media (max-height: 700px) {
+      .hero-copy { top: 15%; }
+      .hero-copy h1 { font-size: 27px; }
+      .bottom-panel { max-height: 45svh; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="demo-backdrop" id="demo-backdrop" aria-hidden="true"><div class="demo-sun"></div></div>
+  <div id="ar-root" aria-hidden="true"></div>
+
+  <main class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M12 21s7-6.1 7-12a7 7 0 1 0-14 0c0 5.9 7 12 7 12Z" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="9" r="2.4" stroke="currentColor" stroke-width="1.7"/></svg>
+        </div>
+        <div class="brand-copy"><strong>JELAJAH AR</strong><span>Panduan wisata Yogyakarta</span></div>
+      </div>
+      <div class="gps-pill" id="gps-pill" data-state="idle" role="status" aria-live="polite">
+        <span class="gps-dot"></span><span id="gps-status">GPS belum aktif</span>
+      </div>
+    </header>
+
+    <section class="hero-copy" aria-label="Panduan wisata AR">
+      <span class="eyebrow">Jelajahi sekitarmu</span>
+      <h1>Yogyakarta,<br>lebih dekat.</h1>
+      <p>Arahkan kamera. Temukan cerita di setiap sudut.</p>
+    </section>
+    <div class="ar-reticle" aria-hidden="true"></div>
+    <div class="ar-hint" id="ar-hint">Tekan Mulai AR untuk membuka kamera</div>
+
+    <section class="bottom-panel" aria-labelledby="places-title">
+      <div class="panel-heading">
+        <h2 id="places-title">Tempat di sekitar</h2>
+        <span id="place-count">3 lokasi</span>
+      </div>
+      <div class="place-list" id="place-list" aria-live="polite"></div>
+      <div class="panel-actions">
+        <button class="button-primary" id="start-button" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h2l1.2-1.6h4.6L15.5 6h2A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5v-8Z" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="12.5" r="3" stroke="currentColor" stroke-width="1.7"/></svg>
+          Mulai AR
+        </button>
+        <button class="button-secondary" id="add-place-button" type="button">
+          <span aria-hidden="true">＋</span> Tambah lokasi
+        </button>
+      </div>
+      <p class="panel-footnote">Jarak dan posisi diproses di perangkat. Koordinat bawaan: OpenStreetMap.</p>
+    </section>
+  </main>
+
+  <section class="start-screen" id="start-screen" aria-labelledby="start-title">
+    <div class="start-card">
+      <div class="start-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h2l1.2-1.6h4.6L15.5 6h2A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5v-8Z" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="12.5" r="3" stroke="currentColor" stroke-width="1.7"/></svg>
+      </div>
+      <h2 id="start-title">Siap untuk menjelajah?</h2>
+      <p>Kamera, lokasi, dan sensor arah membantu menempatkan informasi wisata di sekelilingmu.</p>
+      <button class="button-primary" id="start-overlay-button" type="button">Izinkan &amp; Mulai AR</button>
+      <p class="privacy-note">Lokasi hanya digunakan di browser dan tidak dikirim ke server.</p>
+    </div>
+  </section>
+
+  <div class="modal-layer" id="detail-modal" hidden>
+    <article class="modal-card" role="dialog" aria-modal="true" aria-labelledby="detail-title">
+      <div class="modal-head">
+        <div><h2 id="detail-title"></h2><p id="detail-subtitle"></p></div>
+        <button class="icon-button" type="button" data-close-modal aria-label="Tutup informasi">×</button>
+      </div>
+      <div class="detail-visual" id="detail-visual"><span id="detail-emoji" aria-hidden="true"></span><img id="detail-photo" alt="" hidden></div>
+      <p class="detail-description" id="detail-description"></p>
+      <div class="detail-meta" id="detail-meta"></div>
+    </article>
+  </div>
+
+  <div class="modal-layer" id="add-modal" hidden>
+    <article class="modal-card" role="dialog" aria-modal="true" aria-labelledby="add-title">
+      <div class="modal-head">
+        <div><h2 id="add-title">Tambah lokasi sendiri</h2><p>Tambahkan ruang kelas atau titik menarik lain ke daftar AR.</p></div>
+        <button class="icon-button" type="button" data-close-modal aria-label="Tutup formulir">×</button>
+      </div>
+      <form id="add-form" novalidate>
+        <div class="field-grid">
+          <div class="field full"><label for="place-name">Nama lokasi *</label><input id="place-name" name="name" maxlength="60" placeholder="Contoh: Ruang Kelas 301" required></div>
+          <div class="field full"><label for="place-description">Deskripsi singkat</label><textarea id="place-description" name="description" maxlength="240" placeholder="Informasi yang ingin ditampilkan"></textarea></div>
+          <div class="field"><label for="place-lat">Latitude *</label><input id="place-lat" name="lat" type="number" step="any" inputmode="decimal" placeholder="-7.7483" required></div>
+          <div class="field"><label for="place-lon">Longitude *</label><input id="place-lon" name="lon" type="number" step="any" inputmode="decimal" placeholder="110.3553" required></div>
+          <div class="field full"><label for="place-photo">Tautan foto (opsional)</label><input id="place-photo" name="photo" type="url" maxlength="500" placeholder="https://..."></div>
+        </div>
+        <p class="form-note">Di dalam gedung, GPS mungkin kurang akurat. Untuk titik kelas, masukkan koordinat yang sesuai jika sudah memilikinya.</p>
+        <p class="form-error" id="form-error" role="alert"></p>
+        <div class="form-actions">
+          <button class="button-secondary" id="use-my-location" type="button">◎ Gunakan lokasi saya</button>
+          <button class="button-primary" type="submit">Simpan lokasi</button>
+        </div>
+      </form>
+    </article>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  <div class="sr-only" id="screen-reader-status" aria-live="polite"></div>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const STORAGE_KEY = "jelajah-ar-custom-places-v1";
+      const defaultPlaces = [
+        {
+          id: "uty-1",
+          name: "Kampus UTY 1",
+          lat: -7.7482972,
+          lon: 110.3552580,
+          description: "Universitas Teknologi Yogyakarta di Jalan Siliwangi, Mlati. Titik kampus sebagai awal penjelajahan.",
+          emoji: "🏛️",
+          hours: "Area kampus"
+        },
+        {
+          id: "tugu-jogja",
+          name: "Tugu Jogja",
+          lat: -7.7829099,
+          lon: 110.3670713,
+          description: "Tugu Pal Putih adalah salah satu landmark ikonik Yogyakarta dan titik penting dalam sumbu filosofis kota.",
+          emoji: "🗼",
+          hours: "Area publik"
+        },
+        {
+          id: "malioboro",
+          name: "Malioboro",
+          lat: -7.7952921,
+          lon: 110.3657274,
+          description: "Jalan Malioboro dikenal dengan suasana belanja, kuliner, dan kehidupan jalanan khas Yogyakarta.",
+          emoji: "🛍️",
+          hours: "Area publik"
+        }
+      ];
+
+      const elements = {
+        arRoot: document.getElementById("ar-root"),
+        backdrop: document.getElementById("demo-backdrop"),
+        startScreen: document.getElementById("start-screen"),
+        startOverlayButton: document.getElementById("start-overlay-button"),
+        startButton: document.getElementById("start-button"),
+        gpsPill: document.getElementById("gps-pill"),
+        gpsStatus: document.getElementById("gps-status"),
+        arHint: document.getElementById("ar-hint"),
+        placeList: document.getElementById("place-list"),
+        placeCount: document.getElementById("place-count"),
+        detailModal: document.getElementById("detail-modal"),
+        addModal: document.getElementById("add-modal"),
+        addForm: document.getElementById("add-form"),
+        formError: document.getElementById("form-error"),
+        toast: document.getElementById("toast")
+      };
+
+      let toastTimer = null;
+      let customPlaces = loadCustomPlaces();
+      let currentPosition = null;
+      let watchId = null;
+      let scene = null;
+      let started = false;
+
+      function loadCustomPlaces() {
+        try {
+          const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+          if (!Array.isArray(stored)) throw new Error("Data lokasi tersimpan bukan daftar.");
+          return stored.filter((place) =>
+            place && typeof place.id === "string" &&
+            typeof place.name === "string" &&
+            Number.isFinite(Number(place.lat)) &&
+            Number.isFinite(Number(place.lon))
+          ).map((place) => ({ ...place, lat: Number(place.lat), lon: Number(place.lon), custom: true }));
+        } catch (error) {
+          console.error("Gagal membaca lokasi tambahan.", error);
+          showToast("Data lokasi tambahan tidak dapat dibaca. Lokasi bawaan tetap tersedia.");
+          return [];
+        }
+      }
+
+      function allPlaces() {
+        return [...defaultPlaces, ...customPlaces];
+      }
+
+      function saveCustomPlaces() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(customPlaces));
+          return true;
+        } catch (error) {
+          console.error("Gagal menyimpan lokasi tambahan.", error);
+          showToast("Lokasi gagal disimpan di browser ini. Periksa ruang penyimpanan.");
+          return false;
+        }
+      }
+
+      function distanceBetween(lat1, lon1, lat2, lon2) {
+        const toRadians = (degrees) => degrees * Math.PI / 180;
+        const deltaLat = toRadians(lat2 - lat1);
+        const deltaLon = toRadians(lon2 - lon1);
+        const a = Math.sin(deltaLat / 2) ** 2 +
+          Math.cos(toRadians(lat1)) * Math.cos(toRadians(lat2)) *
+          Math.sin(deltaLon / 2) ** 2;
+        return 6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      }
+
+      function formatDistance(meters) {
+        if (!Number.isFinite(meters)) return "Menunggu GPS";
+        if (meters < 1000) return `${Math.round(meters)} m`;
+        return `${(meters / 1000).toFixed(1)} km`;
+      }
+
+      function getDistance(place) {
+        return currentPosition
+          ? distanceBetween(currentPosition.latitude, currentPosition.longitude, place.lat, place.lon)
+          : null;
+      }
+
+      function renderPlaces() {
+        const places = allPlaces();
+        elements.placeCount.textContent = `${places.length} lokasi`;
+        elements.placeList.replaceChildren();
+
+        places.forEach((place) => {
+          const row = document.createElement("button");
+          row.type = "button";
+          row.className = "place-row";
+          row.setAttribute("aria-label", `${place.name}, ${formatDistance(getDistance(place))}. Lihat informasi`);
+
+          const icon = document.createElement("span");
+          icon.className = "place-icon";
+          icon.setAttribute("aria-hidden", "true");
+          icon.textContent = place.emoji || "📍";
+
+          const copy = document.createElement("span");
+          copy.className = "place-copy";
+          const name = document.createElement("strong");
+          name.textContent = place.name;
+          const description = document.createElement("small");
+          description.textContent = place.description || "Lokasi tambahan";
+          copy.append(name, description);
+
+          const distance = document.createElement("span");
+          distance.className = "place-distance";
+          distance.textContent = formatDistance(getDistance(place));
+          row.append(icon, copy, distance);
+          row.addEventListener("click", () => openDetails(place));
+          elements.placeList.append(row);
+        });
+
+        if (scene) renderArPlaces();
+      }
+
+      function updateGpsStatus(state, message) {
+        elements.gpsPill.dataset.state = state;
+        elements.gpsStatus.textContent = message;
+        document.getElementById("screen-reader-status").textContent = `Status GPS: ${message}`;
+      }
+
+      function handlePosition(position) {
+        currentPosition = {
+          latitude: position.coords.latitude,
+          longitude: position.coords.longitude,
+          accuracy: position.coords.accuracy
+        };
+        updateGpsStatus("locked", `GPS ±${Math.round(currentPosition.accuracy)} m`);
+        elements.arHint.textContent = `Lokasi terkunci · akurasi ±${Math.round(currentPosition.accuracy)} m`;
+        renderPlaces();
+      }
+
+      function handlePositionError(error) {
+        const messages = {
+          1: "Izin lokasi ditolak. Aktifkan lokasi untuk melihat jarak dan label AR.",
+          2: "Lokasi belum tersedia. Coba pindah ke area terbuka.",
+          3: "GPS terlalu lama merespons. Coba lagi di area terbuka."
+        };
+        const message = messages[error.code] || "Lokasi gagal dibaca. Periksa pengaturan GPS perangkat.";
+        updateGpsStatus("error", "GPS bermasalah");
+        elements.arHint.textContent = message;
+        showToast(message);
+      }
+
+      function startLocationWatch() {
+        if (!("geolocation" in navigator)) {
+          handlePositionError({ code: 2 });
+          return;
+        }
+        if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+        watchId = navigator.geolocation.watchPosition(handlePosition, handlePositionError, {
+          enableHighAccuracy: true,
+          maximumAge: 1000,
+          timeout: 20000
+        });
+      }
+
+      function registerBillboard() {
+        if (!window.AFRAME || AFRAME.components["face-camera"]) return;
+        AFRAME.registerComponent("face-camera", {
+          tick() {
+            const camera = this.el.sceneEl && this.el.sceneEl.camera;
+            if (!camera) return;
+            const cameraPosition = new THREE.Vector3();
+            camera.getWorldPosition(cameraPosition);
+            this.el.object3D.lookAt(cameraPosition);
+          }
+        });
+      }
+
+      function buildArScene() {
+        if (scene) return;
+        if (!window.AFRAME || !AFRAME.components["gps-new-camera"] || !AFRAME.components["gps-new-entity-place"]) {
+          throw new Error("Pustaka AR.js belum tersedia. Periksa koneksi internet lalu muat ulang halaman.");
+        }
+
+        registerBillboard();
+        scene = document.createElement("a-scene");
+        scene.setAttribute("embedded", "");
+        scene.setAttribute("vr-mode-ui", "enabled: false");
+        scene.setAttribute("renderer", "antialias: true; alpha: true; logarithmicDepthBuffer: true");
+        scene.setAttribute("arjs", "sourceType: webcam; videoTexture: true; debugUIEnabled: false");
+
+        const camera = document.createElement("a-camera");
+        camera.id = "ar-camera";
+        camera.setAttribute("gps-new-camera", "gpsMinDistance: 2; positionMinAccuracy: 100");
+        camera.setAttribute("look-controls", "enabled: false");
+        scene.append(camera);
+        elements.arRoot.replaceChildren(scene);
+        elements.arRoot.style.display = "block";
+        elements.backdrop.style.display = "none";
+        renderArPlaces();
+
+        scene.addEventListener("gps-camera-update-position", (event) => {
+          const position = event.detail && event.detail.position;
+          if (!position) return;
+          handlePosition({
+            coords: {
+              latitude: position.latitude,
+              longitude: position.longitude,
+              accuracy: position.accuracy || 0
+            }
+          });
+        });
+
+        scene.addEventListener("gps-camera-error", () => {
+          updateGpsStatus("error", "GPS bermasalah");
+          elements.arHint.textContent = "GPS belum tersedia. Coba pindah ke area terbuka.";
+        });
+
+        scene.addEventListener("loaded", () => {
+          elements.arHint.textContent = currentPosition
+            ? `Lokasi terkunci · akurasi ±${Math.round(currentPosition.accuracy)} m`
+            : "Kamera aktif · sedang mencari sinyal GPS";
+        }, { once: true });
+      }
+
+      function renderArPlaces() {
+        if (!scene) return;
+        scene.querySelectorAll(".poi-marker").forEach((marker) => marker.remove());
+
+        allPlaces().forEach((place) => {
+          const marker = document.createElement("a-entity");
+          marker.classList.add("poi-marker");
+          marker.setAttribute("gps-new-entity-place", {
+            latitude: place.lat,
+            longitude: place.lon
+          });
+          marker.setAttribute("face-camera", "");
+          marker.setAttribute("position", "0 16 0");
+
+          const plane = document.createElement("a-plane");
+          plane.setAttribute("width", "105");
+          plane.setAttribute("height", "24");
+          plane.setAttribute("material", "color: #0b1711; opacity: 0.88; side: double; shader: flat");
+
+          const text = document.createElement("a-text");
+          text.classList.add("poi-label");
+          text.dataset.placeId = place.id;
+          text.setAttribute("value", `${place.name}\n${formatDistance(getDistance(place))}`);
+          text.setAttribute("color", "#f4ffe9");
+          text.setAttribute("align", "center");
+          text.setAttribute("anchor", "center");
+          text.setAttribute("baseline", "center");
+          text.setAttribute("width", "94");
+          text.setAttribute("wrap-count", "26");
+          text.setAttribute("position", "0 0 0.2");
+          plane.append(text);
+          marker.append(plane);
+          marker.addEventListener("click", () => openDetails(place));
+          scene.append(marker);
+        });
+      }
+
+      function openDetails(place) {
+        document.getElementById("detail-title").textContent = place.name;
+        const distance = getDistance(place);
+        document.getElementById("detail-subtitle").textContent = distance === null
+          ? "Jarak tampil setelah GPS aktif"
+          : `Jarak dari lokasimu · ${formatDistance(distance)}`;
+        document.getElementById("detail-description").textContent = place.description || "Belum ada deskripsi untuk lokasi ini.";
+        document.getElementById("detail-emoji").textContent = place.emoji || "📍";
+
+        const photo = document.getElementById("detail-photo");
+        const visual = document.getElementById("detail-visual");
+        photo.hidden = true;
+        photo.removeAttribute("src");
+        photo.alt = `Foto ${place.name}`;
+        if (place.photo) {
+          photo.onload = () => { photo.hidden = false; };
+          photo.onerror = () => {
+            photo.hidden = true;
+            showToast("Foto tidak dapat dimuat; informasi lokasi tetap tersedia.");
+          };
+          photo.src = place.photo;
+        }
+
+        const meta = document.getElementById("detail-meta");
+        meta.replaceChildren();
+        [place.hours || (place.custom ? "Lokasi tambahan" : "Area publik"), place.custom ? "Lokasi buatanmu" : "Tempat wisata"].forEach((label) => {
+          const item = document.createElement("span");
+          item.textContent = label;
+          meta.append(item);
+        });
+        if (place.custom) {
+          const remove = document.createElement("button");
+          remove.type = "button";
+          remove.className = "button-secondary";
+          remove.textContent = "Hapus lokasi ini";
+          remove.addEventListener("click", () => removeCustomPlace(place.id));
+          meta.append(remove);
+        }
+        elements.detailModal.hidden = false;
+      }
+
+      function removeCustomPlace(id) {
+        const previous = customPlaces;
+        customPlaces = customPlaces.filter((place) => place.id !== id);
+        if (!saveCustomPlaces()) {
+          customPlaces = previous;
+          return;
+        }
+        elements.detailModal.hidden = true;
+        renderPlaces();
+        showToast("Lokasi tambahan dihapus dari browser ini.");
+      }
+
+      function openAddModal() {
+        elements.formError.textContent = "";
+        elements.addModal.hidden = false;
+        document.getElementById("place-name").focus();
+      }
+
+      function closeModal(modal) {
+        modal.hidden = true;
+      }
+
+      function showToast(message) {
+        elements.toast.textContent = message;
+        elements.toast.hidden = false;
+        window.clearTimeout(toastTimer);
+        toastTimer = window.setTimeout(() => { elements.toast.hidden = true; }, 4800);
+      }
+
+      async function requestOrientationPermission() {
+        if (typeof DeviceOrientationEvent === "undefined" ||
+            typeof DeviceOrientationEvent.requestPermission !== "function") return true;
+        try {
+          return await DeviceOrientationEvent.requestPermission() === "granted";
+        } catch (error) {
+          console.error("Izin sensor orientasi gagal diminta.", error);
+          return false;
+        }
+      }
+
+      async function startAr() {
+        if (started) return;
+        if (!window.isSecureContext && location.hostname !== "localhost" && location.hostname !== "127.0.0.1") {
+          showToast("Kamera dan GPS memerlukan HTTPS. Buka situs melalui GitHub Pages atau localhost.");
+          return;
+        }
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          showToast("Browser ini tidak mendukung kamera. Coba Chrome Android atau Safari iPhone terbaru.");
+          return;
+        }
+
+        started = true;
+        elements.startOverlayButton.disabled = true;
+        elements.startOverlayButton.textContent = "Memulai kamera…";
+        const orientationGranted = await requestOrientationPermission();
+        try {
+          buildArScene();
+          startLocationWatch();
+          elements.startScreen.classList.add("is-hidden");
+          elements.arHint.textContent = "Kamera aktif · sedang mencari sinyal GPS";
+          if (!orientationGranted) {
+            showToast("Izin sensor arah belum aktif. Label arah mungkin kurang akurat; aktifkan sensor di pengaturan Safari.");
+          }
+        } catch (error) {
+          console.error("Gagal memulai AR.", error);
+          showToast(error.message || "AR gagal dimulai. Periksa koneksi internet dan coba lagi.");
+          started = false;
+          elements.startOverlayButton.disabled = false;
+          elements.startOverlayButton.textContent = "Coba mulai lagi";
+        }
+      }
+
+      function handleAddPlace(event) {
+        event.preventDefault();
+        elements.formError.textContent = "";
+        const formData = new FormData(elements.addForm);
+        const name = String(formData.get("name") || "").trim();
+        const description = String(formData.get("description") || "").trim();
+        const lat = Number(formData.get("lat"));
+        const lon = Number(formData.get("lon"));
+        const photo = String(formData.get("photo") || "").trim();
+
+        if (!name) {
+          elements.formError.textContent = "Nama lokasi wajib diisi.";
+          return;
+        }
+        if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lon) || lon < -180 || lon > 180) {
+          elements.formError.textContent = "Masukkan latitude (-90 sampai 90) dan longitude (-180 sampai 180) yang valid.";
+          return;
+        }
+        if (photo) {
+          try {
+            const photoUrl = new URL(photo);
+            if (photoUrl.protocol !== "https:") throw new Error("URL foto harus menggunakan HTTPS.");
+          } catch (error) {
+            elements.formError.textContent = "Tautan foto harus berupa URL HTTPS yang valid.";
+            return;
+          }
+        }
+
+        const place = {
+          id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          name,
+          description: description || "Lokasi tambahan yang kamu simpan di browser ini.",
+          lat,
+          lon,
+          photo,
+          emoji: "📍",
+          custom: true,
+          hours: "Lokasi tambahan"
+        };
+        customPlaces.push(place);
+        if (!saveCustomPlaces()) {
+          customPlaces = customPlaces.filter((item) => item.id !== place.id);
+          return;
+        }
+        elements.addForm.reset();
+        closeModal(elements.addModal);
+        renderPlaces();
+        showToast(`${name} ditambahkan ke daftar lokasi.`);
+      }
+
+      function fillCurrentLocation() {
+        if (!navigator.geolocation) {
+          elements.formError.textContent = "Browser ini tidak menyediakan layanan lokasi.";
+          return;
+        }
+        elements.formError.textContent = "";
+        const button = document.getElementById("use-my-location");
+        button.disabled = true;
+        button.textContent = "Mencari GPS…";
+        navigator.geolocation.getCurrentPosition((position) => {
+          document.getElementById("place-lat").value = position.coords.latitude.toFixed(7);
+          document.getElementById("place-lon").value = position.coords.longitude.toFixed(7);
+          elements.formError.textContent = `Lokasi terdeteksi dengan akurasi sekitar ±${Math.round(position.coords.accuracy)} m.`;
+          button.disabled = false;
+          button.textContent = "◎ Gunakan lokasi saya";
+        }, (error) => {
+          elements.formError.textContent = error.code === 1
+            ? "Izin lokasi ditolak. Izinkan lokasi di pengaturan browser."
+            : "Lokasi belum terbaca. Coba lagi di area terbuka atau isi koordinat manual.";
+          button.disabled = false;
+          button.textContent = "◎ Gunakan lokasi saya";
+        }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+      }
+
+      elements.startOverlayButton.addEventListener("click", startAr);
+      elements.startButton.addEventListener("click", startAr);
+      document.getElementById("add-place-button").addEventListener("click", openAddModal);
+      elements.addForm.addEventListener("submit", handleAddPlace);
+      document.getElementById("use-my-location").addEventListener("click", fillCurrentLocation);
+      document.querySelectorAll("[data-close-modal]").forEach((button) => {
+        button.addEventListener("click", () => {
+          closeModal(button.closest(".modal-layer"));
+        });
+      });
+      [elements.detailModal, elements.addModal].forEach((modal) => {
+        modal.addEventListener("click", (event) => {
+          if (event.target === modal) closeModal(modal);
+        });
+      });
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") {
+          closeModal(elements.detailModal);
+          closeModal(elements.addModal);
+        }
+      });
+
+      window.setInterval(() => {
+        if (!scene || !currentPosition) return;
+        scene.querySelectorAll(".poi-label").forEach((label) => {
+          const place = allPlaces().find((item) => item.id === label.dataset.placeId);
+          if (place) label.setAttribute("value", `${place.name}\n${formatDistance(getDistance(place))}`);
+        });
+      }, 2000);
+
+      renderPlaces();
+    })();
+  </script>
+</body>
+</html>

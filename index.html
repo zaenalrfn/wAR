@@ -884,25 +884,44 @@
             longitude: place.lon
           });
           marker.setAttribute("face-camera", "");
-          marker.setAttribute("position", "0 16 0");
+          marker.setAttribute("position", "0 1.2 0");
 
           const plane = document.createElement("a-plane");
-          plane.setAttribute("width", "105");
-          plane.setAttribute("height", "24");
+          plane.setAttribute("width", "6");
+          plane.setAttribute("height", "2.4");
           plane.setAttribute("material", "color: #0b1711; opacity: 0.88; side: double; shader: flat");
+
+          const image = document.createElement("a-plane");
+          image.setAttribute("width", "1.5");
+          image.setAttribute("height", "1.5");
+          image.setAttribute("position", "-2.1 0 0.12");
+          image.setAttribute("material", place.photo
+            ? { src: place.photo, shader: "flat", side: "double" }
+            : "color: #24452e; side: double; shader: flat");
+          if (!place.photo) {
+            const icon = document.createElement("a-text");
+            icon.setAttribute("value", place.emoji || "📍");
+            icon.setAttribute("align", "center");
+            icon.setAttribute("anchor", "center");
+            icon.setAttribute("color", "#b7f36b");
+            icon.setAttribute("width", "1.2");
+            icon.setAttribute("position", "0 0 0.12");
+            image.append(icon);
+          }
 
           const text = document.createElement("a-text");
           text.classList.add("poi-label");
           text.dataset.placeId = place.id;
-          text.setAttribute("value", `${place.name}\n${formatDistance(getDistance(place))}`);
+          text.setAttribute("value", `${place.name}\n${formatDistance(getDistance(place))} · ${(place.description || "").slice(0, 100)}`);
           text.setAttribute("color", "#f4ffe9");
-          text.setAttribute("align", "center");
-          text.setAttribute("anchor", "center");
+          text.setAttribute("align", "left");
+          text.setAttribute("anchor", "left");
           text.setAttribute("baseline", "center");
-          text.setAttribute("width", "94");
-          text.setAttribute("wrap-count", "26");
-          text.setAttribute("position", "0 0 0.2");
-          plane.append(text);
+          text.setAttribute("width", "10");
+          text.setAttribute("wrap-count", "48");
+          text.setAttribute("scale", "0.38 0.38 0.38");
+          text.setAttribute("position", "-1.2 0 0.15");
+          plane.append(image, text);
           marker.append(plane);
           marker.addEventListener("click", () => openDetails(place));
           scene.append(marker);
@@ -991,11 +1010,22 @@
       }
 
       function handleCameraLoaded() {
+        if (!started) return;
         cameraActive = true;
         if (cameraLoadTimer !== null) window.clearTimeout(cameraLoadTimer);
         updateGuidance();
         elements.startButton.textContent = "AR aktif";
         scheduleLocationLabels();
+      }
+
+      function hasLiveCameraFeed() {
+        const video = document.getElementById("arjs-video") || elements.arRoot.querySelector("video");
+        if (!video) return false;
+        const tracks = video.srcObject && typeof video.srcObject.getVideoTracks === "function"
+          ? video.srcObject.getVideoTracks()
+          : [];
+        return (video.readyState >= 2 && video.videoWidth > 0) ||
+          tracks.some((track) => track.readyState === "live");
       }
 
       function releaseArResources() {
@@ -1023,6 +1053,14 @@
 
       function handleCameraFailure() {
         if (!started) return;
+        if (cameraActive || hasLiveCameraFeed()) {
+          handleCameraLoaded();
+          window.setTimeout(() => {
+            const errorPopup = document.getElementById("error-popup");
+            if (errorPopup) errorPopup.remove();
+          }, 1200);
+          return;
+        }
         console.error("Kamera AR tidak dapat dimulai atau tidak mengirimkan video.");
         started = false;
         cameraActive = false;
@@ -1066,7 +1104,9 @@
           updateGuidance();
           scheduleLocationLabels();
           cameraLoadTimer = window.setTimeout(() => {
-            if (started && !cameraActive) handleCameraFailure();
+            if (!started || cameraActive) return;
+            if (hasLiveCameraFeed()) handleCameraLoaded();
+            else handleCameraFailure();
           }, 15000);
           if (!orientationGranted) {
             showToast("Izin sensor arah belum aktif. Informasi tetap tampil, tetapi arah panah mungkin kurang akurat.");

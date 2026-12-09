@@ -163,6 +163,45 @@
       white-space: nowrap;
       backdrop-filter: blur(10px);
     }
+    .ar-label-layer { position: absolute; inset: 0; pointer-events: none; }
+    .ar-location-label {
+      position: absolute;
+      top: var(--label-top, 34%);
+      left: var(--label-left, 50%);
+      display: grid;
+      grid-template-columns: 28px minmax(0, 1fr);
+      align-items: center;
+      gap: 8px;
+      width: min(210px, 52vw);
+      min-height: 48px;
+      padding: 7px 10px 7px 7px;
+      border: 1px solid rgba(207, 240, 178, .62);
+      border-radius: 14px;
+      background: rgba(8, 20, 14, .88);
+      color: var(--ink);
+      text-align: left;
+      box-shadow: 0 8px 28px rgba(0, 0, 0, .35), 0 0 18px rgba(183, 243, 107, .12);
+      backdrop-filter: blur(12px);
+      transform: translate(-50%, -50%);
+      pointer-events: auto;
+      cursor: pointer;
+    }
+    .ar-location-label:hover, .ar-location-label:focus-visible { background: rgba(24, 49, 32, .96); outline: 2px solid var(--green); outline-offset: 2px; }
+    .ar-label-arrow {
+      display: grid;
+      place-items: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 9px;
+      background: rgba(183, 243, 107, .16);
+      color: var(--green);
+      font-size: 15px;
+      font-weight: 800;
+    }
+    .ar-label-copy { display: block; min-width: 0; }
+    .ar-label-copy strong { display: block; overflow: hidden; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+    .ar-label-copy small { display: block; overflow: hidden; margin-top: 3px; color: #c1d0c3; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+    .ar-label-layer:empty { display: none; }
 
     .bottom-panel {
       position: absolute;
@@ -235,11 +274,11 @@
       justify-items: center;
       padding: 24px 18px calc(22px + var(--safe-bottom));
       background: linear-gradient(180deg, rgba(3, 10, 7, .05) 0%, rgba(3, 10, 7, .28) 34%, rgba(3, 10, 7, .91) 100%);
-      pointer-events: auto;
+      pointer-events: none;
       transition: opacity .25s ease, visibility .25s ease;
     }
     .start-screen.is-hidden { opacity: 0; visibility: hidden; pointer-events: none; }
-    .start-card { width: min(100%, 440px); text-align: center; }
+    .start-card { width: min(100%, 440px); text-align: center; pointer-events: auto; }
     .start-card .start-icon { display: grid; place-items: center; width: 54px; height: 54px; margin: 0 auto 13px; border: 1px solid rgba(183, 243, 107, .35); border-radius: 18px; background: rgba(183, 243, 107, .12); color: var(--green); }
     .start-icon svg { width: 25px; height: 25px; }
     .start-card h2 { margin: 0 0 8px; font-size: 23px; letter-spacing: -.035em; }
@@ -375,6 +414,7 @@
     </section>
     <div class="ar-reticle" aria-hidden="true"></div>
     <div class="ar-hint" id="ar-hint">Tekan Mulai AR untuk membuka kamera</div>
+    <div class="ar-label-layer" id="ar-label-layer" role="region" aria-label="Label informasi AR"></div>
 
     <section class="bottom-panel" aria-labelledby="places-title">
       <div class="panel-heading">
@@ -490,6 +530,7 @@
         gpsPill: document.getElementById("gps-pill"),
         gpsStatus: document.getElementById("gps-status"),
         arHint: document.getElementById("ar-hint"),
+        arLabelLayer: document.getElementById("ar-label-layer"),
         placeList: document.getElementById("place-list"),
         placeCount: document.getElementById("place-count"),
         detailModal: document.getElementById("detail-modal"),
@@ -505,6 +546,11 @@
       let watchId = null;
       let scene = null;
       let started = false;
+      let cameraActive = false;
+      let currentHeading = null;
+      let orientationListening = false;
+      let markerFramePending = false;
+      let cameraLoadTimer = null;
 
       function loadCustomPlaces() {
         try {
@@ -560,7 +606,135 @@
           : null;
       }
 
-      function renderPlaces() {
+      function getBearing(from, to) {
+        const toRadians = (degrees) => degrees * Math.PI / 180;
+        const toDegrees = (radians) => radians * 180 / Math.PI;
+        const latitude1 = toRadians(from.latitude);
+        const latitude2 = toRadians(to.lat);
+        const longitudeDelta = toRadians(to.lon - from.longitude);
+        const y = Math.sin(longitudeDelta) * Math.cos(latitude2);
+        const x = Math.cos(latitude1) * Math.sin(latitude2) -
+          Math.sin(latitude1) * Math.cos(latitude2) * Math.cos(longitudeDelta);
+        return (toDegrees(Math.atan2(y, x)) + 360) % 360;
+      }
+
+      function angleDifference(target, current) {
+        return ((target - current + 540) % 360) - 180;
+      }
+
+      function compassPoint(degrees) {
+        return ["U", "TL", "T", "TG", "S", "BD", "B", "BL"][Math.round(degrees / 45) % 8];
+      }
+
+      function updateGuidance() {
+        if (!cameraActive) {
+          elements.arHint.textContent = "Memulai kamera…";
+        } else if (!currentPosition) {
+          elements.arHint.textContent = "Kamera aktif · sedang mencari sinyal GPS";
+        } else if (currentHeading === null) {
+          elements.arHint.textContent = `GPS ±${Math.round(currentPosition.accuracy)} m · arah kompas belum tersedia`;
+        } else {
+          elements.arHint.textContent = "AR aktif · arahkan ponsel mengikuti label";
+        }
+      }
+
+      function handleOrientation(event) {
+        let heading = null;
+        if (Number.isFinite(event.webkitCompassHeading)) {
+          heading = event.webkitCompassHeading;
+        } else if (event.absolute && Number.isFinite(event.alpha)) {
+          const screenAngle = window.screen.orientation ? window.screen.orientation.angle : 0;
+          heading = (360 - event.alpha + screenAngle + 360) % 360;
+        }
+        if (heading === null) return;
+        const nextHeading = (heading + 360) % 360;
+        if (currentHeading !== null && Math.abs(angleDifference(nextHeading, currentHeading)) < 0.5) return;
+        currentHeading = nextHeading;
+        updateGuidance();
+        scheduleLocationLabels();
+      }
+
+      function startOrientationWatch() {
+        if (orientationListening) return;
+        window.addEventListener("deviceorientationabsolute", handleOrientation);
+        window.addEventListener("deviceorientation", handleOrientation);
+        orientationListening = true;
+      }
+
+      function scheduleLocationLabels() {
+        if (!started || markerFramePending) return;
+        markerFramePending = true;
+        window.requestAnimationFrame(() => {
+          markerFramePending = false;
+          renderLocationLabels();
+        });
+      }
+
+      function renderLocationLabels() {
+        if (!started) return;
+        const places = allPlaces()
+          .map((place) => ({ place, distance: getDistance(place) }))
+          .sort((a, b) => (a.distance ?? Infinity) - (b.distance ?? Infinity))
+          .slice(0, 3);
+        elements.arLabelLayer.replaceChildren();
+
+        places.forEach(({ place, distance }, index) => {
+          const bearing = currentPosition ? getBearing(currentPosition, place) : null;
+          const delta = bearing !== null && currentHeading !== null
+            ? angleDifference(bearing, currentHeading)
+            : null;
+          const isHere = distance !== null &&
+            distance <= Math.max(15, Math.min(currentPosition.accuracy, 40));
+          const left = delta === null
+            ? 20 + index * (60 / Math.max(places.length - 1, 1))
+            : Math.max(13, Math.min(87, 50 + Math.max(-65, Math.min(65, delta)) * 0.56));
+          const arrow = isHere ? "•" : delta === null || Math.abs(delta) <= 28 ? "↑" : delta < 0 ? "‹" : "›";
+          let direction = "Menunggu GPS";
+          if (isHere) {
+            direction = "Kamu berada di sini";
+          } else if (bearing !== null && delta === null) {
+            direction = `Arah ${compassPoint(bearing)} · ${formatDistance(distance)}`;
+          } else if (delta !== null && delta < -28) {
+            direction = `Putar ke kiri · arah ${compassPoint(bearing)}`;
+          } else if (delta !== null && delta > 28) {
+            direction = `Putar ke kanan · arah ${compassPoint(bearing)}`;
+          } else if (bearing !== null) {
+            direction = `Di depan · arah ${compassPoint(bearing)} · ${formatDistance(distance)}`;
+          }
+
+          const label = document.createElement("button");
+          label.type = "button";
+          label.className = "ar-location-label";
+          label.style.setProperty("--label-left", `${left}%`);
+          label.style.setProperty("--label-top", `calc(31% + ${index * 52}px)`);
+          label.setAttribute("aria-label", `${place.name}, ${formatDistance(distance)}, ${direction}. Buka informasi`);
+          label.addEventListener("click", () => openDetails(place));
+
+          const arrowElement = document.createElement("span");
+          arrowElement.className = "ar-label-arrow";
+          arrowElement.setAttribute("aria-hidden", "true");
+          arrowElement.textContent = arrow;
+          const copy = document.createElement("span");
+          copy.className = "ar-label-copy";
+          const name = document.createElement("strong");
+          name.textContent = place.name;
+          const detail = document.createElement("small");
+          detail.textContent = `${formatDistance(distance)} · ${direction}`;
+          copy.append(name, detail);
+          label.append(arrowElement, copy);
+          elements.arLabelLayer.append(label);
+        });
+      }
+
+      function updateArLabelDistances() {
+        if (!scene) return;
+        scene.querySelectorAll(".poi-label").forEach((label) => {
+          const place = allPlaces().find((item) => item.id === label.dataset.placeId);
+          if (place) label.setAttribute("value", `${place.name}\n${formatDistance(getDistance(place))}`);
+        });
+      }
+
+      function renderPlaces(rebuildAr = false) {
         const places = allPlaces();
         elements.placeCount.textContent = `${places.length} lokasi`;
         elements.placeList.replaceChildren();
@@ -592,7 +766,9 @@
           elements.placeList.append(row);
         });
 
-        if (scene) renderArPlaces();
+        if (scene && rebuildAr) renderArPlaces();
+        updateArLabelDistances();
+        scheduleLocationLabels();
       }
 
       function updateGpsStatus(state, message) {
@@ -608,7 +784,7 @@
           accuracy: position.coords.accuracy
         };
         updateGpsStatus("locked", `GPS ±${Math.round(currentPosition.accuracy)} m`);
-        elements.arHint.textContent = `Lokasi terkunci · akurasi ±${Math.round(currentPosition.accuracy)} m`;
+        updateGuidance();
         renderPlaces();
       }
 
@@ -621,6 +797,7 @@
         const message = messages[error.code] || "Lokasi gagal dibaca. Periksa pengaturan GPS perangkat.";
         updateGpsStatus("error", "GPS bermasalah");
         elements.arHint.textContent = message;
+        scheduleLocationLabels();
         showToast(message);
       }
 
@@ -667,13 +844,7 @@
         camera.id = "ar-camera";
         camera.setAttribute("gps-new-camera", "gpsMinDistance: 2; positionMinAccuracy: 100");
         camera.setAttribute("look-controls", "enabled: false");
-        scene.append(camera);
-        elements.arRoot.replaceChildren(scene);
-        elements.arRoot.style.display = "block";
-        elements.backdrop.style.display = "none";
-        renderArPlaces();
-
-        scene.addEventListener("gps-camera-update-position", (event) => {
+        camera.addEventListener("gps-camera-update-position", (event) => {
           const position = event.detail && event.detail.position;
           if (!position) return;
           handlePosition({
@@ -684,17 +855,21 @@
             }
           });
         });
-
-        scene.addEventListener("gps-camera-error", () => {
+        camera.addEventListener("gps-camera-error", () => {
           updateGpsStatus("error", "GPS bermasalah");
           elements.arHint.textContent = "GPS belum tersedia. Coba pindah ke area terbuka.";
         });
+        scene.append(camera);
+        renderArPlaces();
 
         scene.addEventListener("loaded", () => {
-          elements.arHint.textContent = currentPosition
-            ? `Lokasi terkunci · akurasi ±${Math.round(currentPosition.accuracy)} m`
-            : "Kamera aktif · sedang mencari sinyal GPS";
+          updateGuidance();
         }, { once: true });
+
+        elements.arRoot.replaceChildren(scene);
+        elements.arRoot.style.display = "block";
+        elements.backdrop.style.display = "none";
+        scheduleLocationLabels();
       }
 
       function renderArPlaces() {
@@ -783,7 +958,7 @@
           return;
         }
         elements.detailModal.hidden = true;
-        renderPlaces();
+        renderPlaces(true);
         showToast("Lokasi tambahan dihapus dari browser ini.");
       }
 
@@ -815,6 +990,57 @@
         }
       }
 
+      function handleCameraLoaded() {
+        cameraActive = true;
+        if (cameraLoadTimer !== null) window.clearTimeout(cameraLoadTimer);
+        updateGuidance();
+        elements.startButton.textContent = "AR aktif";
+        scheduleLocationLabels();
+      }
+
+      function releaseArResources() {
+        if (cameraLoadTimer !== null) {
+          window.clearTimeout(cameraLoadTimer);
+          cameraLoadTimer = null;
+        }
+        if (watchId !== null) {
+          navigator.geolocation.clearWatch(watchId);
+          watchId = null;
+        }
+        const video = document.getElementById("arjs-video");
+        if (video) {
+          if (video.srcObject && typeof video.srcObject.getTracks === "function") {
+            video.srcObject.getTracks().forEach((track) => track.stop());
+          }
+          video.remove();
+        }
+        if (scene && scene.parentNode) scene.remove();
+        scene = null;
+        elements.arRoot.replaceChildren();
+        elements.arRoot.style.display = "none";
+        elements.backdrop.style.display = "";
+      }
+
+      function handleCameraFailure() {
+        if (!started) return;
+        console.error("Kamera AR tidak dapat dimulai atau tidak mengirimkan video.");
+        started = false;
+        cameraActive = false;
+        releaseArResources();
+        elements.startScreen.classList.remove("is-hidden");
+        elements.startOverlayButton.disabled = false;
+        elements.startOverlayButton.textContent = "Coba mulai AR lagi";
+        elements.startButton.disabled = false;
+        elements.startButton.textContent = "Coba mulai AR lagi";
+        updateGpsStatus("error", "Kamera tidak aktif");
+        elements.arHint.textContent = "Izinkan kamera di browser lalu coba lagi.";
+        showToast("Kamera tidak berhasil dibuka. Pastikan izin kamera aktif, buka situs lewat HTTPS, lalu coba lagi.");
+        window.setTimeout(() => {
+          const errorPopup = document.getElementById("error-popup");
+          if (errorPopup) errorPopup.remove();
+        }, 1200);
+      }
+
       async function startAr() {
         if (started) return;
         if (!window.isSecureContext && location.hostname !== "localhost" && location.hostname !== "127.0.0.1") {
@@ -829,14 +1055,21 @@
         started = true;
         elements.startOverlayButton.disabled = true;
         elements.startOverlayButton.textContent = "Memulai kamera…";
-        const orientationGranted = await requestOrientationPermission();
+        elements.startButton.disabled = true;
+        elements.startButton.textContent = "Memulai kamera…";
         try {
+          const orientationGranted = await requestOrientationPermission();
+          startOrientationWatch();
           buildArScene();
           startLocationWatch();
           elements.startScreen.classList.add("is-hidden");
-          elements.arHint.textContent = "Kamera aktif · sedang mencari sinyal GPS";
+          updateGuidance();
+          scheduleLocationLabels();
+          cameraLoadTimer = window.setTimeout(() => {
+            if (started && !cameraActive) handleCameraFailure();
+          }, 15000);
           if (!orientationGranted) {
-            showToast("Izin sensor arah belum aktif. Label arah mungkin kurang akurat; aktifkan sensor di pengaturan Safari.");
+            showToast("Izin sensor arah belum aktif. Informasi tetap tampil, tetapi arah panah mungkin kurang akurat.");
           }
         } catch (error) {
           console.error("Gagal memulai AR.", error);
@@ -844,6 +1077,8 @@
           started = false;
           elements.startOverlayButton.disabled = false;
           elements.startOverlayButton.textContent = "Coba mulai lagi";
+          elements.startButton.disabled = false;
+          elements.startButton.textContent = "Coba mulai AR lagi";
         }
       }
 
@@ -893,7 +1128,7 @@
         }
         elements.addForm.reset();
         closeModal(elements.addModal);
-        renderPlaces();
+        renderPlaces(true);
         showToast(`${name} ditambahkan ke daftar lokasi.`);
       }
 
@@ -923,6 +1158,8 @@
 
       elements.startOverlayButton.addEventListener("click", startAr);
       elements.startButton.addEventListener("click", startAr);
+      window.addEventListener("arjs-video-loaded", handleCameraLoaded);
+      window.addEventListener("camera-error", handleCameraFailure);
       document.getElementById("add-place-button").addEventListener("click", openAddModal);
       elements.addForm.addEventListener("submit", handleAddPlace);
       document.getElementById("use-my-location").addEventListener("click", fillCurrentLocation);
@@ -944,11 +1181,7 @@
       });
 
       window.setInterval(() => {
-        if (!scene || !currentPosition) return;
-        scene.querySelectorAll(".poi-label").forEach((label) => {
-          const place = allPlaces().find((item) => item.id === label.dataset.placeId);
-          if (place) label.setAttribute("value", `${place.name}\n${formatDistance(getDistance(place))}`);
-        });
+        updateArLabelDistances();
       }, 2000);
 
       renderPlaces();

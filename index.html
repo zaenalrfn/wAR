@@ -336,6 +336,7 @@
       backdrop-filter: blur(5px);
     }
     .modal-layer[hidden] { display: none; }
+    #detail-modal { align-items: center; }
     .modal-card {
       width: min(100%, 500px);
       min-width: 0;
@@ -347,6 +348,7 @@
       background: #101b16;
       box-shadow: 0 20px 70px rgba(0, 0, 0, .5);
     }
+    #detail-modal .modal-card { max-height: calc(100svh - 36px - var(--safe-bottom)); }
     .modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; min-width: 0; margin-bottom: 14px; }
     .modal-head > div { min-width: 0; }
     .modal-head h2 { margin: 0; font-size: 18px; letter-spacing: -.02em; overflow-wrap: anywhere; }
@@ -372,6 +374,7 @@
     .detail-description { margin: 13px 0; color: #c3cec6; font-size: 12px; line-height: 1.65; overflow-wrap: anywhere; }
     .detail-meta { display: flex; flex-wrap: wrap; gap: 7px; }
     .detail-meta span { max-width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 999px; color: #d5dfd8; font-size: 10px; overflow-wrap: anywhere; }
+    .detail-meta .button-secondary { flex: 1 1 100%; width: 100%; min-width: 0; white-space: normal; }
     .field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; }
     .field { display: grid; gap: 6px; min-width: 0; }
     .field.full { grid-column: 1 / -1; }
